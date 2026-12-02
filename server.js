@@ -807,7 +807,7 @@ async function startServer() {
   app.get("/api/health", async (_req, res) => {
     try {
       const health = await checkDbHealth();
-      res.json({
+      res.status(health.connected ? 200 : 503).json({
         ok: health.connected,
         database: health.mode,
         timestamp: (/* @__PURE__ */ new Date()).toISOString()
