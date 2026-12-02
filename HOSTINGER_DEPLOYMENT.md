@@ -9,7 +9,7 @@ This application is built as a single unified **React + Vite + Node.js (Express)
 ## 1. Architecture Overview
 
 - **Frontend:** React 19 + TypeScript + Vite + Tailwind CSS (`dist/` production bundle)
-- **Backend API & Static Server:** Node.js 22.x + Express (`server.ts`, running directly via `node server.ts`)
+- **Backend API & Static Server:** Node.js 22.x + Express (`server.ts` compiled to `server.js` during `npm run build`)
 - **Database:** Hostinger MySQL (`mysql2/promise` connection pool + parameterized SQL queries)
 - **Port Binding:** Uses `process.env.PORT` assigned by Hostinger automatically (defaults to `3000` locally)
 
@@ -49,9 +49,9 @@ ADMIN_PASSCODE=YOUR_STRONG_ADMIN_PASSCODE
 1. Select **Node.js 22.x** as the Node runtime version in Hostinger hPanel.
 2. Upload the repository (or connect your Git repository). Never commit a `.env` file with live credentials.
 3. Build & Startup settings:
-   - **Install command:** `npm install`
-   - **Build command:** `npm run build`
-   - **Start command:** `npm start` (executes `node server.ts`)
+   - **Install command:** `npm ci` (or `npm install`)
+   - **Build command:** `npm run build` (builds `dist/` and `server.js`)
+   - **Start command:** `npm start` (executes `node server.js`)
 
 ### Step 4: Verify Live Deployment on Your Hostinger Domain
 1. Open `https://your-domain.com/api/health` and confirm `"ok": true` and `"database": "mysql"`.

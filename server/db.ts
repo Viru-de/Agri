@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import mysql from 'mysql2/promise';
@@ -132,98 +133,118 @@ function mapFarmerRow(row: Record<string, unknown>): FarmerRecord {
   };
 }
 
-export async function initDatabase(): Promise<{ mode: DbMode }> {
+function isPreviewEnvironment(): boolean {
+  if (process.env.NODE_ENV !== 'production') return true;
+  if (process.env.K_SERVICE || process.env.K_REVISION) return true;
+  if (process.env.APP_URL?.includes('.run.app')) return true;
+  return false;
+}
+
+const MYSQL_SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS farmer_registrations (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    registration_id VARCHAR(32) NOT NULL,
+    full_name VARCHAR(100) NOT NULL,
+    guardian_name VARCHAR(100) DEFAULT '',
+    gender VARCHAR(32) DEFAULT '',
+    age_or_dob VARCHAR(24) DEFAULT '',
+    mobile VARCHAR(10) NOT NULL,
+    alternate_mobile VARCHAR(10) DEFAULT '',
+    village VARCHAR(80) NOT NULL,
+    gram_panchayat VARCHAR(80) NOT NULL,
+    block_name VARCHAR(80) NOT NULL,
+    district VARCHAR(80) NOT NULL DEFAULT 'Durg',
+    state VARCHAR(80) NOT NULL DEFAULT 'Chhattisgarh',
+    pin_code VARCHAR(6) NOT NULL,
+    farmer_category ENUM('Small', 'Marginal', 'Other', 'Prefer not to say') NOT NULL DEFAULT 'Small',
+    landholding_size DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    landholding_unit ENUM('Acre', 'Hectare') NOT NULL DEFAULT 'Acre',
+    farming_type VARCHAR(40) NOT NULL DEFAULT 'Crop farming',
+    major_crops JSON NOT NULL,
+    irrigation_source VARCHAR(80) NOT NULL,
+    training_interests JSON NOT NULL,
+    kvk_activities JSON NOT NULL,
+    email VARCHAR(120) DEFAULT '',
+    existing_registration_number VARCHAR(50) DEFAULT '',
+    additional_requirements VARCHAR(500) DEFAULT '',
+    status ENUM('Submitted', 'Under Review', 'Verified', 'Rejected') NOT NULL DEFAULT 'Submitted',
+    consent_accepted TINYINT(1) NOT NULL DEFAULT 1,
+    admin_notes VARCHAR(500) DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uniq_registration_id (registration_id),
+    UNIQUE KEY uniq_mobile (mobile),
+    KEY idx_status (status),
+    KEY idx_block (block_name),
+    KEY idx_district (district),
+    KEY idx_created_at (created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+  `CREATE TABLE IF NOT EXISTS admin_users (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    email VARCHAR(120) NOT NULL,
+    display_name VARCHAR(100) NOT NULL DEFAULT 'KVK Administrator',
+    password_hash VARCHAR(255) NOT NULL,
+    role ENUM('admin') NOT NULL DEFAULT 'admin',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uniq_admin_email (email)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+];
+
+async function connectAndMigrateMysql(): Promise<boolean> {
   const host = process.env.DB_HOST?.trim();
   const user = process.env.DB_USER?.trim();
   const database = process.env.DB_NAME?.trim();
   const port = Number(process.env.DB_PORT || 3306);
   const password = process.env.DB_PASSWORD ?? '';
-  const isProd = process.env.NODE_ENV === 'production';
 
-  if (host && user && database) {
+  if (!host || !user || !database) {
+    return false;
+  }
+
+  const candidatePool = mysql.createPool({
+    host,
+    port,
+    user,
+    password,
+    database,
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0,
+    connectTimeout: 4000,
+    charset: 'utf8mb4',
+  });
+
+  try {
+    for (const stmt of MYSQL_SCHEMA_STATEMENTS) {
+      await candidatePool.query(stmt);
+    }
+    mysqlPool = candidatePool;
     dbMode = 'mysql';
-    mysqlPool = mysql.createPool({
-      host,
-      port,
-      user,
-      password,
-      database,
-      waitForConnections: true,
-      connectionLimit: 10,
-      queueLimit: 0,
-      charset: 'utf8mb4',
-    });
-
-    await mysqlPool.query(`
-      CREATE TABLE IF NOT EXISTS farmer_registrations (
-        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-        registration_id VARCHAR(32) NOT NULL,
-        full_name VARCHAR(100) NOT NULL,
-        guardian_name VARCHAR(100) DEFAULT '',
-        gender VARCHAR(32) DEFAULT '',
-        age_or_dob VARCHAR(24) DEFAULT '',
-        mobile VARCHAR(10) NOT NULL,
-        alternate_mobile VARCHAR(10) DEFAULT '',
-        village VARCHAR(80) NOT NULL,
-        gram_panchayat VARCHAR(80) NOT NULL,
-        block_name VARCHAR(80) NOT NULL,
-        district VARCHAR(80) NOT NULL DEFAULT 'Durg',
-        state VARCHAR(80) NOT NULL DEFAULT 'Chhattisgarh',
-        pin_code VARCHAR(6) NOT NULL,
-        farmer_category ENUM('Small', 'Marginal', 'Other', 'Prefer not to say') NOT NULL DEFAULT 'Small',
-        landholding_size DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
-        landholding_unit ENUM('Acre', 'Hectare') NOT NULL DEFAULT 'Acre',
-        farming_type VARCHAR(40) NOT NULL DEFAULT 'Crop farming',
-        major_crops JSON NOT NULL,
-        irrigation_source VARCHAR(80) NOT NULL,
-        training_interests JSON NOT NULL,
-        kvk_activities JSON NOT NULL,
-        email VARCHAR(120) DEFAULT '',
-        existing_registration_number VARCHAR(50) DEFAULT '',
-        additional_requirements VARCHAR(500) DEFAULT '',
-        status ENUM('Submitted', 'Under Review', 'Verified', 'Rejected') NOT NULL DEFAULT 'Submitted',
-        consent_accepted TINYINT(1) NOT NULL DEFAULT 1,
-        admin_notes VARCHAR(500) DEFAULT '',
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        PRIMARY KEY (id),
-        UNIQUE KEY uniq_registration_id (registration_id),
-        UNIQUE KEY uniq_mobile (mobile),
-        KEY idx_status (status),
-        KEY idx_block (block_name),
-        KEY idx_district (district),
-        KEY idx_created_at (created_at)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-    `);
-
-    await mysqlPool.query(`
-      CREATE TABLE IF NOT EXISTS admin_users (
-        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-        email VARCHAR(120) NOT NULL,
-        display_name VARCHAR(100) NOT NULL DEFAULT 'KVK Administrator',
-        password_hash VARCHAR(255) NOT NULL,
-        role ENUM('admin') NOT NULL DEFAULT 'admin',
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        PRIMARY KEY (id),
-        UNIQUE KEY uniq_admin_email (email)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-    `);
-
     console.log(`[DB] Connected to Hostinger MySQL (${host}:${port}/${database}).`);
-    return { mode: 'mysql' };
+    return true;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(`[DB] MySQL unavailable at ${host}:${port} (${msg}).`);
+    await candidatePool.end().catch(() => {});
+    mysqlPool = null;
+    return false;
   }
+}
 
-  if (isProd) {
-    throw new Error(
-      'Missing MySQL configuration in production. Set DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, and DB_NAME environment variables.',
-    );
-  }
-
-  // Local non-production preview fallback using Node 22 built-in node:sqlite
+function initSqlitePreview(): { mode: DbMode } {
   dbMode = 'sqlite-preview';
-  const dataDir = path.resolve(process.cwd(), 'data');
-  fs.mkdirSync(dataDir, { recursive: true });
-  const dbPath = path.join(dataDir, 'kvk_durg_dev.sqlite');
+  let dbPath: string;
+  try {
+    const dataDir = path.resolve(process.cwd(), 'data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    dbPath = path.join(dataDir, 'kvk_durg_dev.sqlite');
+    fs.accessSync(dataDir, fs.constants.W_OK);
+  } catch {
+    dbPath = path.join(os.tmpdir(), 'kvk_durg_dev.sqlite');
+  }
+
   const { DatabaseSync } = require('node:sqlite') as {
     DatabaseSync: new (filename: string) => SqliteDbLike;
   };
@@ -271,8 +292,39 @@ export async function initDatabase(): Promise<{ mode: DbMode }> {
     );
   `);
 
-  console.log('[DB] Preview mode active using local SQLite; configure DB_HOST/DB_USER/DB_NAME for Hostinger MySQL.');
+  console.log('[DB] Preview mode active using local SQLite; configure reachable Hostinger MySQL for production.');
   return { mode: 'sqlite-preview' };
+}
+
+export async function initDatabase(): Promise<{ mode: DbMode }> {
+  const host = process.env.DB_HOST?.trim();
+  const user = process.env.DB_USER?.trim();
+  const database = process.env.DB_NAME?.trim();
+
+  if (host && user && database) {
+    const connected = await connectAndMigrateMysql();
+    if (connected) {
+      return { mode: 'mysql' };
+    }
+    if (isPreviewEnvironment()) {
+      return initSqlitePreview();
+    }
+    dbMode = 'mysql';
+    console.error(
+      '[DB] Production MySQL connection failed at startup; API database routes will return 503 until MySQL becomes reachable.',
+    );
+    return { mode: 'mysql' };
+  }
+
+  if (isPreviewEnvironment()) {
+    return initSqlitePreview();
+  }
+
+  dbMode = 'mysql';
+  console.error(
+    '[DB] Missing MySQL configuration in production (DB_HOST, DB_USER, DB_NAME); API database routes will return 503.',
+  );
+  return { mode: 'mysql' };
 }
 
 export function getDbMode(): DbMode {
@@ -280,15 +332,30 @@ export function getDbMode(): DbMode {
 }
 
 export async function checkDbHealth(): Promise<{ connected: boolean; mode: DbMode }> {
-  if (dbMode === 'mysql' && mysqlPool) {
-    await mysqlPool.query('SELECT 1');
-    return { connected: true, mode: 'mysql' };
+  if (dbMode === 'mysql') {
+    if (!mysqlPool) {
+      await connectAndMigrateMysql();
+    }
+    if (mysqlPool) {
+      await mysqlPool.query('SELECT 1');
+      return { connected: true, mode: 'mysql' };
+    }
+    return { connected: false, mode: 'mysql' };
   }
   if (dbMode === 'sqlite-preview' && sqliteDb) {
     sqliteDb.prepare('SELECT 1 AS ok').get();
     return { connected: true, mode: 'sqlite-preview' };
   }
   return { connected: false, mode: dbMode };
+}
+
+async function ensureDbReady(): Promise<void> {
+  if (dbMode === 'mysql' && !mysqlPool) {
+    const ok = await connectAndMigrateMysql();
+    if (!ok) {
+      throw new Error('MySQL database is not connected.');
+    }
+  }
 }
 
 export class DuplicateMobileError extends Error {
@@ -302,6 +369,7 @@ export async function insertFarmerRegistration(
   registrationId: string,
   data: CleanFarmerRegistrationPayload,
 ): Promise<FarmerRecord> {
+  await ensureDbReady();
   const cropsJson = JSON.stringify(data.majorCrops);
   const trainingJson = JSON.stringify(data.trainingInterests);
   const activityJson = JSON.stringify(data.kvkActivities);
@@ -375,6 +443,7 @@ export async function insertFarmerRegistration(
 }
 
 export async function findFarmerByRegId(registrationId: string): Promise<FarmerRecord | null> {
+  await ensureDbReady();
   const sql = 'SELECT * FROM farmer_registrations WHERE registration_id = ? LIMIT 1';
   if (dbMode === 'mysql' && mysqlPool) {
     const [rows] = await mysqlPool.execute<RowDataPacket[]>(sql, [registrationId]);
@@ -388,6 +457,7 @@ export async function findFarmerByRegId(registrationId: string): Promise<FarmerR
 }
 
 export async function listFarmerRegistrations(filters: ListFilters = {}): Promise<FarmerRecord[]> {
+  await ensureDbReady();
   const whereClauses: string[] = [];
   const params: (string | number | boolean | null)[] = [];
 
@@ -470,6 +540,7 @@ export async function updateFarmerRecord(
   registrationId: string,
   updates: Record<string, unknown>,
 ): Promise<FarmerRecord | null> {
+  await ensureDbReady();
   const setClauses: string[] = [];
   const params: (string | number | boolean | null)[] = [];
 
@@ -510,6 +581,7 @@ export async function updateFarmerRecord(
 }
 
 export async function deleteFarmerRecord(registrationId: string): Promise<boolean> {
+  await ensureDbReady();
   const sql = 'DELETE FROM farmer_registrations WHERE registration_id = ?';
   if (dbMode === 'mysql' && mysqlPool) {
     const [result] = await mysqlPool.execute(sql, [registrationId]);
@@ -524,6 +596,7 @@ export async function deleteFarmerRecord(registrationId: string): Promise<boolea
 }
 
 export async function countAdminUsers(): Promise<number> {
+  await ensureDbReady();
   const sql = 'SELECT COUNT(*) AS cnt FROM admin_users';
   if (dbMode === 'mysql' && mysqlPool) {
     const [rows] = await mysqlPool.query<RowDataPacket[]>(sql);
@@ -537,6 +610,7 @@ export async function countAdminUsers(): Promise<number> {
 }
 
 export async function findAdminByEmail(email: string): Promise<AdminUserRecord | null> {
+  await ensureDbReady();
   const sql = 'SELECT * FROM admin_users WHERE email = ? LIMIT 1';
   const normalized = email.trim().toLowerCase();
   if (dbMode === 'mysql' && mysqlPool) {
