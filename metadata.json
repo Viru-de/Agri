@@ -1,0 +1,6 @@
+{
+  "name": "Krishi Vigyan Kendra, Anjora — Durg (C.G.)",
+  "description": "Official agricultural research, technology demonstration, and farmer knowledge portal of Krishi Vigyan Kendra (KVK), Anjora, Durg, Chhattisgarh under Dau Shri Vasudev Chandrakar Kamdhenu Vishwavidyalaya and ICAR.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

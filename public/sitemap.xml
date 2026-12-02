@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>/</loc><priority>1.0</priority></url>
+  <url><loc>/about</loc><priority>0.9</priority></url>
+  <url><loc>/establishment</loc><priority>0.8</priority></url>
+  <url><loc>/staff</loc><priority>0.8</priority></url>
+  <url><loc>/district</loc><priority>0.8</priority></url>
+  <url><loc>/problems</loc><priority>0.8</priority></url>
+  <url><loc>/farm</loc><priority>0.8</priority></url>
+  <url><loc>/infrastructure</loc><priority>0.8</priority></url>
+  <url><loc>/oft</loc><priority>0.9</priority></url>
+  <url><loc>/fld</loc><priority>0.9</priority></url>
+  <url><loc>/training</loc><priority>0.9</priority></url>
+  <url><loc>/projects</loc><priority>0.7</priority></url>
+  <url><loc>/gallery</loc><priority>0.8</priority></url>
+  <url><loc>/videos</loc><priority>0.7</priority></url>
+  <url><loc>/downloads</loc><priority>0.8</priority></url>
+  <url><loc>/farmer-registration</loc><priority>0.9</priority></url>
+  <url><loc>/contact</loc><priority>0.9</priority></url>
+</urlset>
